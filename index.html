@@ -429,7 +429,7 @@
           <div class="card-head roster-head">
             <div>
               <h2>Class roster <span class="count-pill" id="rosterCount">0</span></h2>
-              <p class="muted small">Every registered student, including those who haven't uploaded yet. Use the trash button to permanently remove an account.</p>
+              <p class="muted small">Every registered student, including those who haven't uploaded yet. Use Reset to generate a temporary password, or the trash button to permanently remove an account.</p>
             </div>
           </div>
           <div class="roster-grid" id="rosterList" aria-live="polite"></div>
@@ -578,6 +578,27 @@
       </section>
 
     </main>
+  </div>
+
+  <div class="modal" id="passwordResetModal" hidden>
+    <div class="modal-backdrop" data-close-password-reset></div>
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="passwordResetTitle" aria-describedby="passwordResetText">
+      <div class="modal-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <circle cx="8" cy="12" r="3.5" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M11.5 12H21m-3 0v3m-3-3v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <h2 id="passwordResetTitle">Password reset</h2>
+      <p class="muted" id="passwordResetText"></p>
+      <div class="temp-password">
+        <code id="tempPasswordValue"></code>
+        <button class="btn-soft" type="button" id="copyTempPassword">Copy</button>
+      </div>
+      <p class="form-note" id="copyTempNote" hidden></p>
+      <p class="muted small">The student has been signed out everywhere. This password is shown only once, so copy it before closing this window.</p>
+      <button class="btn btn-primary btn-block" type="button" id="closePasswordReset">Done</button>
+    </section>
   </div>
 
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>

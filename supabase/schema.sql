@@ -226,6 +226,59 @@ revoke all on function public.delete_student_account(uuid) from public;
 grant execute on function public.delete_student_account(uuid) to authenticated;
 
 -- ------------------------------------------------------------
+-- 5b. Reset a student password (teacher-only)
+--     Generates a temporary password, updates the auth account,
+--     signs the student out everywhere, and returns the password
+--     to the teacher once. The plaintext password is not stored.
+-- ------------------------------------------------------------
+create or replace function public.reset_student_password(target_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  target_role text;
+  target_roll text;
+  temp_password text;
+begin
+  if not public.is_teacher() then
+    raise exception 'Only teachers can reset student passwords.' using errcode = '42501';
+  end if;
+
+  select role, roll_number into target_role, target_roll
+  from public.profiles
+  where id = target_id;
+
+  if target_role is null then
+    raise exception 'Student not found.' using errcode = 'P0002';
+  end if;
+
+  if target_role <> 'student' or target_roll is null then
+    raise exception 'Only student accounts can have their password reset.' using errcode = '42501';
+  end if;
+
+  temp_password := 'AH-' || encode(extensions.gen_random_bytes(12), 'hex') || '!';
+
+  update auth.users
+  set encrypted_password = extensions.crypt(temp_password, extensions.gen_salt('bf', 10)),
+      updated_at = now()
+  where id = target_id;
+
+  if not found then
+    raise exception 'Student auth account not found.' using errcode = 'P0002';
+  end if;
+
+  delete from auth.sessions where user_id = target_id;
+
+  return jsonb_build_object('password', temp_password);
+end;
+$$;
+
+revoke all on function public.reset_student_password(uuid) from public, anon;
+grant execute on function public.reset_student_password(uuid) to authenticated;
+
+-- ------------------------------------------------------------
 -- 6. Promote a teacher (run manually, replace the email)
 -- ------------------------------------------------------------
 -- update public.profiles

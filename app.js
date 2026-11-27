@@ -39,6 +39,9 @@
     entering: false,
   };
 
+  let resetPasswordValue = "";
+  let resetReturnFocus = null;
+
   /* ---------- DOM ---------- */
 
   const $ = (id) => document.getElementById(id);
@@ -147,6 +150,13 @@
     teacherMaterialList: $("teacherMaterialList"),
     teacherMaterialEmpty: $("teacherMaterialEmpty"),
 
+    passwordResetModal: $("passwordResetModal"),
+    passwordResetText: $("passwordResetText"),
+    tempPasswordValue: $("tempPasswordValue"),
+    copyTempPassword: $("copyTempPassword"),
+    copyTempNote: $("copyTempNote"),
+    closePasswordReset: $("closePasswordReset"),
+
     toasts: $("toasts"),
   };
 
@@ -158,6 +168,7 @@
   const ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const ICON_CHAT = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5v-7Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
   const ICON_WARN = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8v5m0 3h.01M10.3 3.9 2.4 17.4A1.8 1.8 0 0 0 4 20h16a1.8 1.8 0 0 0 1.6-2.6L13.7 3.9a1.8 1.8 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+  const ICON_KEY = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="8" cy="12" r="3.5" stroke="currentColor" stroke-width="1.8"/><path d="M11.5 12H21m-3 0v3m-3-3v2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
   const ESC_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ESC_MAP[c]);
@@ -440,6 +451,64 @@
       node.classList.add("is-out");
       window.setTimeout(() => node.remove(), 240);
     }, 4200);
+  }
+
+  async function copyText(value) {
+    const text = String(value || "");
+    if (!text) return false;
+
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {
+        // Fall through to the older selection-based method.
+      }
+    }
+
+    try {
+      const input = document.createElement("textarea");
+      input.value = text;
+      input.setAttribute("readonly", "");
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      input.style.pointerEvents = "none";
+      document.body.appendChild(input);
+      input.select();
+      const copied = document.execCommand("copy");
+      input.remove();
+      return copied;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function openPasswordResetModal(student, password, returnFocus) {
+    const name = student.full_name || "this student";
+    const roll = student.roll_number ? ` (Roll ${student.roll_number})` : "";
+    resetPasswordValue = password;
+    resetReturnFocus = returnFocus || null;
+    el.passwordResetText.textContent = `Give this temporary password to ${name}${roll}. It is shown only once.`;
+    el.tempPasswordValue.textContent = password;
+    el.copyTempNote.hidden = true;
+    el.copyTempNote.textContent = "";
+    el.passwordResetModal.hidden = false;
+    document.body.classList.add("modal-open");
+    window.setTimeout(() => el.copyTempPassword.focus(), 0);
+  }
+
+  function closePasswordResetModal() {
+    if (el.passwordResetModal.hidden) return;
+    el.passwordResetModal.hidden = true;
+    el.tempPasswordValue.textContent = "";
+    el.copyTempNote.hidden = true;
+    el.copyTempNote.textContent = "";
+    resetPasswordValue = "";
+    document.body.classList.remove("modal-open");
+    if (resetReturnFocus && document.contains(resetReturnFocus)) {
+      resetReturnFocus.focus();
+    }
+    resetReturnFocus = null;
   }
 
   /* ---------- Boot ---------- */
@@ -1083,6 +1152,9 @@
       </div>
       <div class="roster-actions">
         ${count ? `<button class="btn-soft" type="button" data-roster-filter="${escapeHtml(student.roll_number || name)}" aria-label="View ${escapeHtml(name)}'s work">${ICON_EYE}<span>View work</span></button>` : ""}
+        <button class="btn-soft" type="button" data-reset-password="${escapeHtml(student.id)}" aria-label="Reset ${escapeHtml(name)}'s password" title="Reset this student's password">
+          ${ICON_KEY}<span>Reset</span>
+        </button>
         <button class="icon-btn subtle danger" type="button" data-remove-student="${escapeHtml(student.id)}" aria-label="Remove ${escapeHtml(name)}" title="Remove this student account">
           ${ICON_TRASH}
         </button>
@@ -1137,6 +1209,45 @@
     renderRoster();
     renderMessageRecipients();
     renderMessages();
+  }
+
+  async function resetStudentPassword(id, btn) {
+    const student = state.students.find((item) => item.id === id);
+    if (!student) {
+      toast("That student could not be found.", "error");
+      return;
+    }
+
+    const name = student.full_name || "this student";
+    const roll = student.roll_number ? ` (Roll ${student.roll_number})` : "";
+    const confirmed = window.confirm(
+      `Reset the password for "${name}"${roll}?\n\nA new temporary password will be generated. The student will be signed out of every device. You will see the password once.`
+    );
+    if (!confirmed) return;
+
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add("is-loading");
+    }
+
+    try {
+      const { data, error } = await state.client.rpc("reset_student_password", { target_id: id });
+      if (error) throw error;
+
+      const tempPassword = String((data && data.password) || "").trim();
+      if (!tempPassword) throw new Error("The reset function did not return a temporary password.");
+
+      openPasswordResetModal(student, tempPassword, btn);
+      toast("Password reset. Copy the temporary password now.");
+    } catch (err) {
+      console.error("[assignment-hub] reset student password failed:", err);
+      toast(friendlyError(err && err.message), "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove("is-loading");
+      }
+    }
   }
 
   async function removeStudent(id, btn) {
@@ -2030,6 +2141,25 @@
     el.logoutBtn.addEventListener("click", logout);
     el.uploadForm.addEventListener("submit", handleUpload);
 
+    el.copyTempPassword.addEventListener("click", async () => {
+      const copied = await copyText(resetPasswordValue);
+      el.copyTempNote.textContent = copied
+        ? "Copied to clipboard."
+        : "Could not copy automatically — select the password and copy it manually.";
+      el.copyTempNote.classList.toggle("is-error", !copied);
+      el.copyTempNote.hidden = false;
+    });
+
+    el.closePasswordReset.addEventListener("click", closePasswordResetModal);
+
+    el.passwordResetModal.addEventListener("click", (event) => {
+      if (event.target.closest("[data-close-password-reset]")) closePasswordResetModal();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !el.passwordResetModal.hidden) closePasswordResetModal();
+    });
+
     el.dropZone.addEventListener("click", () => el.fileInput.click());
 
     el.dropZone.addEventListener("keydown", (event) => {
@@ -2089,6 +2219,12 @@
     });
 
     el.rosterList.addEventListener("click", (event) => {
+      const resetBtn = event.target.closest("[data-reset-password]");
+      if (resetBtn) {
+        resetStudentPassword(resetBtn.dataset.resetPassword, resetBtn);
+        return;
+      }
+
       const removeBtn = event.target.closest("[data-remove-student]");
       if (removeBtn) {
         removeStudent(removeBtn.dataset.removeStudent, removeBtn);

@@ -16,7 +16,8 @@ No app install, no build step. Open the link in any phone or computer browser.
 | See their own past submissions, view or delete them | Message one student or the whole class, with read counts |
 | Receive private messages and class announcements, with an unread badge | Upload PDFs, notes or slides for the whole class; delete materials |
 | View and download class materials shared by the teacher | View or download any student's file |
-| Private: students can only see their own assignment files | Remove a student permanently: account, submissions, messages and files are deleted |
+| Private: students can only see their own assignment files | Reset a forgotten student password with a one-time temporary password |
+| | Remove a student permanently: account, submissions, messages and files are deleted |
 
 Assignment files are stored in a **private** Supabase bucket. Students cannot see each other's work. Class materials are stored in a separate private bucket that every signed-in student may read.
 
@@ -174,9 +175,25 @@ order by role, full_name;
 5. The teacher can send a **private message** to one student or an **announcement to every current student**. Announcements create one message row per recipient, so each student has their own read state; the teacher sees a grouped sent list with read counts. Students get an unread badge and an in-app toast on login, when they return to the tab, and within 45 seconds while the page is open.
 6. The teacher can upload a PDF, document, slide deck or image to **Class materials**. Every student can view or download it; only the teacher can upload or delete materials.
 7. The teacher can permanently remove a student with the trash button. The app deletes the student's stored files, then calls a teacher-only database function that deletes the auth account; the profile, submissions and messages cascade automatically.
-8. All file links are **signed URLs** that expire quickly, so files can’t be shared publicly.
+8. The teacher can reset a forgotten student password with the **Reset** button in the roster. The app asks for confirmation, then a teacher-only database function generates a random temporary password, replaces the old password, signs the student out of every device, and returns the new password **once** to the teacher. The plaintext password is never stored in the database.
+9. All file links are **signed URLs** that expire quickly, so files can’t be shared publicly.
 
-Permissions are enforced by Supabase **Row Level Security** (RLS) from `schema.sql`, not by the website code. Even someone who reads the JavaScript cannot list other students’ files.
+Permissions are enforced by Supabase **Row Level Security** (RLS) and teacher-checked database functions from `schema.sql`, not by the website code. Even someone who reads the JavaScript cannot list other students’ files or reset another account’s password.
+
+---
+
+## Teacher: reset a forgotten password
+
+1. Open **Class roster** on the teacher dashboard.
+2. Find the student and click **Reset**.
+3. Confirm the warning. The student is signed out everywhere.
+4. A window shows a temporary password such as `AH-1a2b3c4d5e6f7890abcdef12!`.
+5. Click **Copy**, give the password to the student privately, then click **Done**.
+6. The student logs in with their **roll number** and that temporary password.
+
+The old password is never shown or recoverable. The temporary password is shown only once and is not saved in plaintext. If it is lost, click **Reset** again to generate a new one.
+
+> If the **Reset** button is missing, re-run `supabase/schema.sql` once in the Supabase SQL Editor. It is safe to re-run and adds the `reset_student_password` function.
 
 ---
 
@@ -246,6 +263,7 @@ Export a CSV: run the “List all submissions” query in the SQL Editor, then u
 | “The 'assignments' storage bucket is missing” | Re-run `schema.sql` (it creates the bucket and policies). |
 | Messages or class materials don't appear | Re-run `schema.sql` to create the `messages`, `materials` and `materials` storage policies, then hard-refresh. |
 | “Only teachers can…” or a message fails to send | The account is not a teacher, or the student was removed from the roster. Refresh the dashboard. |
+| Reset button is missing or says the function does not exist | Re-run `supabase/schema.sql` in the Supabase SQL Editor, then hard-refresh the teacher dashboard. |
 | Student can't see a class material | Confirm the `materials` bucket exists and the “materials: everyone reads files” storage policy is present. Re-run `schema.sql`. |
 | Uploads fail only for big files | The app limit is 25 MB. Supabase also has a project upload limit (default 50 MB) under **Storage → Settings**. |
 | Teacher still sees the student view | Run the promotion SQL in section 4, then log out and log back in. Choosing **Teacher** on the website does not grant access. |
@@ -261,11 +279,12 @@ Export a CSV: run the “List all submissions” query in the SQL Editor, then u
 - `config.js` contains the **anon/publishable** key. That is designed to be public. Security comes from RLS policies.
 - **Never** put the `service_role` key in the website, GitHub, or chat.
 - Students can read, view and delete only their own submissions and files.
-- Students cannot update their own profile. Names, roll numbers, roles and passwords are managed by the teacher/admin; the website only reads profile details.
+- Students cannot update their own profile. Names, roll numbers and roles are managed by the admin; teachers can reset a forgotten password from the roster. The website only reads profile details.
 - Students can read only messages addressed to them, and can update only the `read_at` field on those messages. A student cannot insert a message or read another student's message.
 - Teachers can read all submissions and view or download all files because of `public.is_teacher()`.
 - Class materials are readable by every authenticated user and can be inserted or deleted only by a teacher, inside that teacher's own storage folder.
 - Teachers can remove a student through the roster. The database function `delete_student_account` re-checks the teacher role and refuses to delete teachers, pending teacher requests, or the caller's own account.
+- Teachers can reset a student password through the roster. The database function `reset_student_password` re-checks the teacher role, refuses to reset teachers or pending teacher requests, generates a random password, and deletes the student's active sessions. It returns the temporary password only to the teacher; it is never stored in plaintext.
 - Removing a student is a **hard delete**: auth account, profile, submissions, messages and stored assignment files. The same roll number can create a new account later; removal is not a permanent ban.
 - Choosing **Teacher** at sign-up only sends a request: the database trigger always creates new accounts as `student`. Only your SQL can promote a teacher.
 - Student roll numbers are converted into internal email identifiers for Supabase Auth. They are not real inboxes and are never shown to other students.
